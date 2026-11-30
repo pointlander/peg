@@ -136,6 +136,43 @@ Begin <- Begin 'x'
 	}
 }
 
+func TestDuplicateRule(t *testing.T) {
+	const grammar = `package p
+type T Peg {}
+Start <- Token !.
+Token <- 'a'
+Token <- 'b'
+`
+	for _, mode := range []struct {
+		name   string
+		strict bool
+	}{
+		{name: "default"},
+		{name: "strict", strict: true},
+	} {
+		t.Run(mode.name, func(t *testing.T) {
+			p := &Peg[uint32]{Tree: tree.New(false, false, false), Buffer: grammar}
+			if err := p.Init(); err != nil {
+				t.Fatal(err)
+			}
+			if err := p.Parse(); err != nil {
+				t.Fatal(err)
+			}
+			p.Execute()
+			p.Strict = mode.strict
+
+			out := &bytes.Buffer{}
+			err := p.Compile("grammar.peg.go", []string{"peg"}, out)
+			if err == nil || !strings.Contains(err.Error(), `duplicate rule "Token"`) {
+				t.Fatalf("Compile error = %v, want duplicate Token rule", err)
+			}
+			if out.Len() != 0 {
+				t.Fatal("compiler emitted code for an invalid grammar")
+			}
+		})
+	}
+}
+
 func TestCJKCharacter(t *testing.T) {
 	buffer := `
 package main

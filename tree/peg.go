@@ -661,17 +661,22 @@ func (t *Tree) Compile(file string, args []string, out io.Writer) (err error) {
 			t.StructName = n.String()
 			t.StructVariables = n.Front().String()
 		case TypeRule:
-			if _, ok := t.Rules[n.String()]; !ok {
-				expression := n.Front()
-				cp := expression.Copy()
-				expression.Init()
-				expression.SetType(TypeImplicitPush)
-				expression.PushBack(cp)
-				expression.PushBack(n.Copy())
-
-				t.Rules[n.String()] = n
-				t.RuleNames = append(t.RuleNames, n)
+			if rule, ok := t.Rules[n.String()]; ok {
+				// A previous Compile call may have already registered this node.
+				if rule != n {
+					return fmt.Errorf("duplicate rule %q", n.String())
+				}
+				continue
 			}
+			expression := n.Front()
+			cp := expression.Copy()
+			expression.Init()
+			expression.SetType(TypeImplicitPush)
+			expression.PushBack(cp)
+			expression.PushBack(n.Copy())
+
+			t.Rules[n.String()] = n
+			t.RuleNames = append(t.RuleNames, n)
 		}
 	}
 	/* sort imports to satisfy gofmt */
