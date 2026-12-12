@@ -2,15 +2,62 @@ package main
 
 import (
 	"bytes"
+	"flag"
 	"go/ast"
 	"go/parser"
 	gotoken "go/token"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/pointlander/peg/tree"
 )
+
+func TestGetIORejectsOutputAliasingInput(t *testing.T) {
+	originalFlags, originalOutput := flag.CommandLine, *outputFile
+	t.Cleanup(func() {
+		flag.CommandLine, *outputFile = originalFlags, originalOutput
+	})
+
+	for _, useLink := range []bool{false, true} {
+		name := "same path"
+		if useLink {
+			name = "hard link"
+		}
+		t.Run(name, func(t *testing.T) {
+			const grammar = "package p\ntype T Peg {}\nGrammar <- !.\n"
+			input := filepath.Join(t.TempDir(), "grammar.peg")
+			if err := os.WriteFile(input, []byte(grammar), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			output := input
+			if useLink {
+				output = input + ".link"
+				if err := os.Link(input, output); err != nil {
+					t.Skipf("cannot create hard link: %v", err)
+				}
+			}
+			flag.CommandLine = flag.NewFlagSet("peg", flag.ContinueOnError)
+			if err := flag.CommandLine.Parse([]string{input}); err != nil {
+				t.Fatal(err)
+			}
+			*outputFile = output
+			_, _, closeAll, err := getIO()
+			if err == nil {
+				closeAll()
+				t.Error("getIO accepted an output that aliases its input")
+			}
+			contents, err := os.ReadFile(input)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if string(contents) != grammar {
+				t.Fatalf("input changed to %q", contents)
+			}
+		})
+	}
+}
 
 func TestCorrect(t *testing.T) {
 	buffer := `package p
