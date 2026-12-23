@@ -508,3 +508,18 @@ Rule <- ' ' / '\t' / [a-z]
 	verifyLabels("minimal.go", generated)
 	verifyLabels("testchar.go", genChar)
 }
+
+func TestSwitchLookaheadAlternative(t *testing.T) {
+	const grammar = "package main\ntype Parser Peg {}\nBegin <- !('A' / 'B' / !.) !.\n"
+	p := &Peg[uint32]{Tree: tree.New(false, true, false), Buffer: grammar}
+	if err := p.Init(); err != nil {
+		t.Fatal(err)
+	}
+	if err := p.Parse(); err != nil {
+		t.Fatal(err)
+	}
+	p.Execute()
+	if err := p.Compile("test.go", []string{"peg", "-switch", "test.peg"}, new(bytes.Buffer)); err != nil {
+		t.Fatal(err)
+	}
+}

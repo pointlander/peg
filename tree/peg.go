@@ -777,12 +777,17 @@ func (t *Tree) Compile(file string, args []string, out io.Writer) (err error) {
 				for i := range properties {
 					properties[i].s = set.NewSet()
 				}
+				canSwitch := true
 				for i, element := range n.Iterator2() {
 					consumes, properties[i].s = optimizeAlternates(element)
 					s = s.Union(properties[i].s)
+					if properties[i].s.Len() == 0 {
+						// A lookahead can succeed without a rune to dispatch on.
+						canSwitch = false
+					}
 				}
 
-				if firstPass {
+				if firstPass || !canSwitch {
 					break
 				}
 
@@ -816,17 +821,11 @@ func (t *Tree) Compile(file string, args []string, out io.Writer) (err error) {
 
 						sequence := &node{Type: TypeSequence}
 						predicate := &node{Type: TypePeekFor}
-						length := properties[i].s.Len()
-						if length == 0 {
-							class.PushBack(&node{Type: TypeNil, string: "<nil>"})
-						}
 						predicate.PushBack(class)
 						sequence.PushBack(predicate)
 						sequence.PushBack(element.Copy())
 
-						if element.GetType() == TypeNil {
-							unordered.PushBack(sequence)
-						} else if length > maxVal {
+						if length := properties[i].s.Len(); length > maxVal {
 							unordered.PushBack(sequence)
 							maxVal = length
 						} else {
