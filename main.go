@@ -61,9 +61,9 @@ func main() {
 }
 
 // getIO returns input and output streams based on command-line flags.
-func getIO() (in io.Reader, out io.Writer, closeAll func(), err error) {
+func getIO() (io.Reader, io.Writer, func(), error) {
 	var files []*os.File
-	closeAll = func() {
+	closeAll := func() {
 		for _, f := range files {
 			if err := f.Close(); err != nil {
 				panic(err)
@@ -71,7 +71,7 @@ func getIO() (in io.Reader, out io.Writer, closeAll func(), err error) {
 		}
 	}
 
-	in, out = os.Stdin, os.Stdout
+	in, out := os.Stdin, os.Stdout
 
 	if flag.NArg() > 0 && flag.Arg(0) != "-" {
 		f, err := os.Open(flag.Arg(0))
@@ -86,16 +86,36 @@ func getIO() (in io.Reader, out io.Writer, closeAll func(), err error) {
 	}
 
 	if *outputFile != "" && *outputFile != "-" {
-		f, err := os.OpenFile(*outputFile, os.O_RDWR|os.O_CREATE|os.O_TRUNC, 0o644)
+		f, err := os.OpenFile(*outputFile, os.O_RDWR|os.O_CREATE, 0o644)
 		if err != nil {
 			closeAll()
 			return nil, nil, nil, err
 		}
 		files = append(files, f)
+		if err := prepareOutput(in, f); err != nil {
+			closeAll()
+			return nil, nil, nil, err
+		}
 		out = f
 	}
 
 	return in, out, closeAll, nil
+}
+
+// Compare the opened files before truncating, including when the names differ.
+func prepareOutput(in, out *os.File) error {
+	outputInfo, err := out.Stat()
+	if err != nil || !outputInfo.Mode().IsRegular() {
+		return err
+	}
+	inputInfo, err := in.Stat()
+	if err != nil {
+		return err
+	}
+	if os.SameFile(inputInfo, outputInfo) {
+		return fmt.Errorf("output %q is the same file as input %q", out.Name(), in.Name())
+	}
+	return out.Truncate(0)
 }
 
 // parse reads input, parses, executes, and compiles the PEG grammar.
