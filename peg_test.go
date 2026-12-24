@@ -3,10 +3,12 @@ package main
 import (
 	"bytes"
 	"flag"
+	"fmt"
 	"go/ast"
 	"go/parser"
 	gotoken "go/token"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -568,5 +570,89 @@ func TestSwitchLookaheadAlternative(t *testing.T) {
 	p.Execute()
 	if err := p.Compile("test.go", []string{"peg", "-switch", "test.peg"}, new(bytes.Buffer)); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestSwitchNullableAlternative(t *testing.T) {
+	const grammar = `package main
+
+type Parser Peg {
+}
+
+Begin <- (Signed / Spaced / Nested) !.
+Signed <- 's' ('+' / '-' / ' '*) 'x'
+Spaced <- 'q' ('+' / '-' / ' '?) 'x'
+Nested <- 'n' (Inner / '+' / [d-z])
+Inner <- ('a'* / 'b') 'c'
+`
+	const program = `package main
+
+import "fmt"
+
+func main() {
+	for _, input := range []string{
+		"s+x", "s-x", "s  x", "sx", "q+x", "q x", "qx", "nc", "naac", "n+", "nz",
+		"s", "s+", "s+ x", "q  x", "nbc", "na",
+	} {
+		p := &Parser[uint32]{Buffer: input}
+		if err := p.Init(); err != nil {
+			panic(err)
+		}
+		fmt.Printf("%q %t\n", input, p.Parse() == nil)
+	}
+}
+`
+	const expected = `"s+x" true
+"s-x" true
+"s  x" true
+"sx" true
+"q+x" true
+"q x" true
+"qx" true
+"nc" true
+"naac" true
+"n+" true
+"nz" true
+"s" false
+"s+" false
+"s+ x" false
+"q  x" false
+"nbc" false
+"na" false
+`
+
+	for _, useSwitch := range []bool{false, true} {
+		t.Run(fmt.Sprintf("switch=%t", useSwitch), func(t *testing.T) {
+			p := &Peg[uint32]{Tree: tree.New(false, useSwitch, false), Buffer: grammar}
+			if err := p.Init(); err != nil {
+				t.Fatal(err)
+			}
+			if err := p.Parse(); err != nil {
+				t.Fatal(err)
+			}
+			p.Execute()
+
+			out := &bytes.Buffer{}
+			if err := p.Compile("parser.go", []string{"peg"}, out); err != nil {
+				t.Fatal(err)
+			}
+
+			dir := t.TempDir()
+			parserFile, mainFile := filepath.Join(dir, "parser.go"), filepath.Join(dir, "main.go")
+			if err := os.WriteFile(parserFile, out.Bytes(), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(mainFile, []byte(program), 0o600); err != nil {
+				t.Fatal(err)
+			}
+
+			got, err := exec.Command("go", "run", parserFile, mainFile).CombinedOutput()
+			if err != nil {
+				t.Fatalf("%v\n%s", err, got)
+			}
+			if string(got) != expected {
+				t.Errorf("got:\n%s\nwant:\n%s", got, expected)
+			}
+		})
 	}
 }
