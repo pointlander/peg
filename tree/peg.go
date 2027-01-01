@@ -779,10 +779,13 @@ func (t *Tree) Compile(file string, args []string, out io.Writer) (err error) {
 				}
 				canSwitch := true
 				for i, element := range n.Iterator2() {
-					consumes, properties[i].s = optimizeAlternates(element)
+					var elementConsumes bool
+					elementConsumes, properties[i].s = optimizeAlternates(element)
+					consumes = consumes && elementConsumes
 					s = s.Union(properties[i].s)
-					if properties[i].s.Len() == 0 {
-						// A lookahead can succeed without a rune to dispatch on.
+					if !elementConsumes || properties[i].s.Len() == 0 {
+						// A lookahead, or an alternative that matches the empty
+						// string, can succeed without a rune to dispatch on.
 						canSwitch = false
 					}
 				}
